@@ -201,6 +201,13 @@ export class TasksService {
     }
 
     /**
+     * Find a task by its idempotency key.
+     */
+    async findByIdempotencyKey(key: string): Promise<Task | null> {
+        return this.tasksRepository.findOne({ where: { idempotencyKey: key } });
+    }
+
+    /**
      * Set task to PROCESSING and record start time.
      */
     async startProcessing(taskId: string): Promise<void> {
@@ -227,10 +234,18 @@ export class TasksService {
     }
 
     /**
-     * Mark task as FAILED, increment attempts, save error message.
+     * Increment attempts and save the latest error message without changing status.
+     * Used when a task fails but will be retried.
      */
-    async failTask(taskId: string, error: string): Promise<void> {
+    async recordAttempt(taskId: string, error: string): Promise<void> {
         await this.tasksRepository.increment({ id: taskId }, 'attempts', 1);
+        await this.tasksRepository.update({ id: taskId }, { lastError: error });
+    }
+
+    /**
+     * Mark task as permanently FAILED (DLQ).
+     */
+    async markAsFailed(taskId: string, error: string): Promise<void> {
         await this.tasksRepository.update(
             { id: taskId },
             {
