@@ -1,3 +1,4 @@
+import { InjectQueue } from '@nestjs/bullmq';
 import {
     ConflictException,
     ForbiddenException,
@@ -6,6 +7,7 @@ import {
     NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { Queue } from 'bullmq';
 import { Repository } from 'typeorm';
 import { UserRole } from '../users/enums/user-role.enum';
 import { CreateTaskDto } from './dto/create-task.dto';
@@ -26,6 +28,8 @@ export class TasksService {
     constructor(
         @InjectRepository(Task)
         private readonly tasksRepository: Repository<Task>,
+        @InjectQueue('tasks-queue')
+        private readonly tasksQueue: Queue,
     ) { }
 
     /**
@@ -55,7 +59,36 @@ export class TasksService {
                 scheduledAt: dto.scheduledAt ? new Date(dto.scheduledAt) : null,
             });
 
-            return await this.tasksRepository.save(task);
+            const savedTask = await this.tasksRepository.save(task);
+
+            // Calculate delay if scheduledAt is provided
+            let delay = 0;
+            if (savedTask.scheduledAt) {
+                const now = new Date().getTime();
+                const scheduledTime = savedTask.scheduledAt.getTime();
+                delay = Math.max(0, scheduledTime - now);
+            }
+
+            // Map string priority to numerical values for BullMQ
+            // BullMQ priority: 1 is highest
+            const priorityMap: Record<string, number> = {
+                high: 1,
+                normal: 5,
+                low: 10,
+            };
+
+            // Push to BullMQ
+            await this.tasksQueue.add(
+                savedTask.type, // Job name
+                { taskId: savedTask.id, payload: savedTask.payload }, // Job data
+                {
+                    jobId: savedTask.idempotencyKey, // BullMQ level idempotency
+                    delay,
+                    priority: priorityMap[savedTask.priority],
+                },
+            );
+
+            return savedTask;
         } catch (error) {
             // Race condition: another request created the same key between our check and insert
             // DB UNIQUE constraint catches this — we handle it gracefully
@@ -145,7 +178,17 @@ export class TasksService {
 
         task.status = TaskStatus.CANCELLED;
 
-        // TODO: Remove from BullMQ queue when Worker phase is implemented
+        // Remove from BullMQ queue to prevent it from being processed
+        // BullMQ uses jobId which we set to idempotencyKey
+        try {
+            const job = await this.tasksQueue.getJob(task.idempotencyKey);
+            if (job) {
+                await job.remove();
+                this.logger.log(`Job manually removed from queue for task ${taskId}`);
+            }
+        } catch (err) {
+            this.logger.error(`Failed to remove job from queue for task ${taskId}`, err);
+        }
 
         return this.tasksRepository.save(task);
     }
@@ -155,5 +198,45 @@ export class TasksService {
      */
     async findOne(taskId: string): Promise<Task | null> {
         return this.tasksRepository.findOne({ where: { id: taskId } });
+    }
+
+    /**
+     * Set task to PROCESSING and record start time.
+     */
+    async startProcessing(taskId: string): Promise<void> {
+        await this.tasksRepository.update(
+            { id: taskId },
+            {
+                status: TaskStatus.PROCESSING,
+                startedAt: new Date(),
+            },
+        );
+    }
+
+    /**
+     * Mark task as COMPLETED.
+     */
+    async completeTask(taskId: string): Promise<void> {
+        await this.tasksRepository.update(
+            { id: taskId },
+            {
+                status: TaskStatus.COMPLETED,
+                completedAt: new Date(),
+            },
+        );
+    }
+
+    /**
+     * Mark task as FAILED, increment attempts, save error message.
+     */
+    async failTask(taskId: string, error: string): Promise<void> {
+        await this.tasksRepository.increment({ id: taskId }, 'attempts', 1);
+        await this.tasksRepository.update(
+            { id: taskId },
+            {
+                status: TaskStatus.FAILED,
+                lastError: error,
+            },
+        );
     }
 }

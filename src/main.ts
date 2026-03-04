@@ -43,11 +43,10 @@ async function bootstrap() {
 
     const document = SwaggerModule.createDocument(app, config);
     SwaggerModule.setup('api/docs', app, document);
-    logger.log(`Swagger UI is available at http://localhost:${port}/api/docs`);
   }
 
   await app.listen(port);
-  logger.log(`Application is running on: http://localhost:${port}/api`);
+  logger.log(`Swagger UI is available at http://localhost:${port}/api/docs`);
 }
 bootstrap();
 
