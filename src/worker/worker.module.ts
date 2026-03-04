@@ -1,9 +1,9 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
+import { MockModule } from '../mock/mock.module';
 import { TasksModule } from '../tasks/tasks.module';
-import { MockService } from './mock.service';
-import { TasksProcessor } from './tasks.processor';
 import { TasksEventsListener } from './tasks.events';
+import { TasksProcessor } from './tasks.processor';
 
 @Module({
     imports: [
@@ -12,7 +12,8 @@ import { TasksEventsListener } from './tasks.events';
             name: 'tasks-queue',
         }),
         TasksModule, // Import TasksModule to use TasksService for status updates
+        MockModule,  // Import MockModule to use MockService for task processing
     ],
-    providers: [MockService, TasksProcessor, TasksEventsListener],
+    providers: [TasksProcessor, TasksEventsListener],
 })
 export class WorkerModule { }

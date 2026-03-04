@@ -1,6 +1,7 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { MetricsController } from './metrics.controller';
 import { Task } from './task.entity';
 import { TasksController } from './tasks.controller';
 import { TasksService } from './tasks.service';
@@ -12,7 +13,7 @@ import { TasksService } from './tasks.service';
             name: 'tasks-queue',
         }),
     ],
-    controllers: [TasksController],
+    controllers: [TasksController, MetricsController],
     providers: [TasksService],
     exports: [TasksService, BullModule],
 })

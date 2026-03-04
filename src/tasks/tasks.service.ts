@@ -12,6 +12,7 @@ import { Repository } from 'typeorm';
 import { UserRole } from '../users/enums/user-role.enum';
 import { CreateTaskDto } from './dto/create-task.dto';
 import { ListTasksQueryDto } from './dto/list-tasks-query.dto';
+import { MetricsResponseDto } from './dto/metrics-response.dto';
 import { PaginatedTasksResponseDto } from './dto/task-response.dto';
 import { TaskStatus } from './enums/task-status.enum';
 import { Task } from './task.entity';
@@ -36,7 +37,7 @@ export class TasksService {
      * Create a new task with idempotency guarantee.
      * If a task with the same idempotency_key already exists, return the existing task.
      */
-    async create(dto: CreateTaskDto, user: CurrentUser): Promise<Task> {
+    async create(dto: CreateTaskDto, user: CurrentUser): Promise<{ task: Task; isNew: boolean }> {
         // Check idempotency — if task with this key exists, return it
         const existingTask = await this.tasksRepository.findOne({
             where: { idempotencyKey: dto.idempotencyKey },
@@ -46,7 +47,7 @@ export class TasksService {
             this.logger.log(
                 `Idempotent request: task with key "${dto.idempotencyKey}" already exists`,
             );
-            return existingTask;
+            return { task: existingTask, isNew: false };
         }
 
         try {
@@ -88,7 +89,7 @@ export class TasksService {
                 },
             );
 
-            return savedTask;
+            return { task: savedTask, isNew: true };
         } catch (error) {
             // Race condition: another request created the same key between our check and insert
             // DB UNIQUE constraint catches this — we handle it gracefully
@@ -99,7 +100,7 @@ export class TasksService {
                 const task = await this.tasksRepository.findOne({
                     where: { idempotencyKey: dto.idempotencyKey },
                 });
-                if (task) return task;
+                if (task) return { task, isNew: false };
             }
             throw error;
         }
@@ -191,6 +192,99 @@ export class TasksService {
         }
 
         return this.tasksRepository.save(task);
+    }
+
+    /**
+     * Reprocess a FAILED task. (Admin Only)
+     */
+    async reprocess(taskId: string, user: CurrentUser): Promise<Task> {
+        if (user.role !== UserRole.ADMIN) {
+            throw new ForbiddenException('Only administrators can reprocess tasks');
+        }
+
+        const task = await this.tasksRepository.findOne({ where: { id: taskId } });
+        if (!task) {
+            throw new NotFoundException('Task not found');
+        }
+
+        if (task.status !== TaskStatus.FAILED) {
+            throw new ConflictException('Only FAILED tasks can be reprocessed');
+        }
+
+        // Reset counters and status
+        task.status = TaskStatus.PENDING;
+        task.attempts = 0;
+        task.lastError = null;
+        task.startedAt = null;
+        task.completedAt = null;
+        task.scheduledAt = new Date(); // Process immediately
+
+        const savedTask = await this.tasksRepository.save(task);
+
+        const priorityMap: Record<string, number> = {
+            high: 1,
+            normal: 5,
+            low: 10,
+        };
+
+        // Re-add to BullMQ queue
+        await this.tasksQueue.add(
+            savedTask.type, // Job name
+            { taskId: savedTask.id, payload: savedTask.payload }, // Job data
+            {
+                jobId: `${savedTask.idempotencyKey}-retry-${Date.now()}`, // Prevent dupe ID collision in BullMQ
+                priority: priorityMap[savedTask.priority],
+            },
+        );
+
+        this.logger.log(`Task ${savedTask.id} queued for reprocessing by admin`);
+        return savedTask;
+    }
+
+    /**
+     * Get system-wide metrics (Admin Only)
+     */
+    async getMetrics(user: CurrentUser): Promise<MetricsResponseDto> {
+        if (user.role !== UserRole.ADMIN) {
+            throw new ForbiddenException('Only administrators can view metrics');
+        }
+
+        const statusCounts = await this.tasksRepository
+            .createQueryBuilder('task')
+            .select('task.status', 'status')
+            .addSelect('COUNT(task.id)', 'count')
+            .groupBy('task.status')
+            .getRawMany();
+
+        const typeCounts = await this.tasksRepository
+            .createQueryBuilder('task')
+            .select('task.type', 'type')
+            .addSelect('COUNT(task.id)', 'count')
+            .groupBy('task.type')
+            .getRawMany();
+
+        // Calculate average processing time for COMPLETED tasks (in milliseconds)
+        const avgResult = await this.tasksRepository
+            .createQueryBuilder('task')
+            .select(
+                'AVG(EXTRACT(EPOCH FROM (task.completed_at - task.started_at)) * 1000)',
+                'avgMs',
+            )
+            .where('task.status = :status', { status: TaskStatus.COMPLETED })
+            .andWhere('task.started_at IS NOT NULL')
+            .andWhere('task.completed_at IS NOT NULL')
+            .getRawOne();
+
+        // Convert raw results to easy-to-read objects
+        const byStatus = statusCounts.reduce((acc, curr) => ({ ...acc, [curr.status]: Number(curr.count) }), {});
+        const byType = typeCounts.reduce((acc, curr) => ({ ...acc, [curr.type]: Number(curr.count) }), {});
+
+        return {
+            totalTasks: statusCounts.reduce((total, curr) => total + Number(curr.count), 0),
+            byStatus,
+            byType,
+            avgProcessingTimeMs: avgResult?.avgMs ? Math.round(Number(avgResult.avgMs) * 100) / 100 : null,
+        };
     }
 
     /**

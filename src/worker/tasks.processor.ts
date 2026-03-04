@@ -2,7 +2,7 @@ import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { DelayedError, Job, Queue } from 'bullmq';
 import { TasksService } from '../tasks/tasks.service';
-import { MockService } from './mock.service';
+import { MockService } from '../mock/mock.service';
 
 @Processor('tasks-queue')
 export class TasksProcessor extends WorkerHost {

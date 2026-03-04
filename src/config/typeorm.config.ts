@@ -1,3 +1,4 @@
+import { join } from 'path';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModuleOptions } from '@nestjs/typeorm';
 
@@ -13,4 +14,6 @@ export const getTypeOrmConfig = (
     autoLoadEntities: true,
     synchronize: config.get<string>('NODE_ENV') !== 'production',
     logging: config.get<string>('NODE_ENV') === 'development',
+    migrations: [join(__dirname, '..', 'migrations', '*{.ts,.js}')],
+    migrationsRun: config.get<string>('NODE_ENV') === 'production',
 });

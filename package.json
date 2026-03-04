@@ -17,7 +17,13 @@
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
-    "test:e2e": "jest --config ./test/jest-e2e.json"
+    "test:e2e": "jest --config ./test/jest-e2e.json",
+    "seed:admin": "ts-node -r tsconfig-paths/register src/seeds/create-admin.seed.ts",
+    "test:retry": "ts-node -r tsconfig-paths/register src/seeds/test-retry.seed.ts",
+    "test:rate-limit": "ts-node -r tsconfig-paths/register src/seeds/test-rate-limit.seed.ts",
+    "migration:generate": "ts-node -r tsconfig-paths/register node_modules/typeorm/cli.js migration:generate src/migrations/migration -d src/config/typeorm-cli.config.ts",
+    "migration:run": "ts-node -r tsconfig-paths/register node_modules/typeorm/cli.js migration:run -d src/config/typeorm-cli.config.ts",
+    "migration:revert": "ts-node -r tsconfig-paths/register node_modules/typeorm/cli.js migration:revert -d src/config/typeorm-cli.config.ts"
   },
   "dependencies": {
     "@nestjs/bullmq": "^11.0.4",
