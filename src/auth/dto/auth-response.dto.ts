@@ -17,8 +17,8 @@ export class UserResponseDto {
     role: UserRole;
 
     @ApiProperty({ example: true })
-    is_active: boolean;
+    isActive: boolean;
 
     @ApiProperty({ example: '2026-03-04T12:00:00Z' })
-    created_at: Date;
+    createdAt: Date;
 }

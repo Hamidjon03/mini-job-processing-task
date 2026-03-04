@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from './auth/auth.module';
 import { validate } from './config/env.validation';
 import { getTypeOrmConfig } from './config/typeorm.config';
+import { TasksModule } from './tasks/tasks.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -23,7 +24,7 @@ import { UsersModule } from './users/users.module';
     // Feature modules
     UsersModule,
     AuthModule,
+    TasksModule,
   ],
 })
 export class AppModule { }
-

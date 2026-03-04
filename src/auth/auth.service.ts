@@ -28,7 +28,7 @@ export class AuthService {
 
         const user = await this.usersService.create({
             email: dto.email,
-            password_hash: passwordHash,
+            passwordHash: passwordHash,
         });
 
         const token = this.generateToken(user.id, user.role);
@@ -43,7 +43,7 @@ export class AuthService {
 
         const isPasswordValid = await bcrypt.compare(
             dto.password,
-            user.password_hash,
+            user.passwordHash,
         );
         if (!isPasswordValid) {
             throw new UnauthorizedException('Invalid credentials');

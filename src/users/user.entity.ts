@@ -1,22 +1,14 @@
-import {
-    Column,
-    CreateDateColumn,
-    Entity,
-    PrimaryGeneratedColumn,
-    UpdateDateColumn,
-} from 'typeorm';
+import { Column, Entity } from 'typeorm';
+import { BaseEntity } from '../common/entities/base.entity';
 import { UserRole } from './enums/user-role.enum';
 
 @Entity('users')
-export class User {
-    @PrimaryGeneratedColumn('uuid')
-    id: string;
-
+export class User extends BaseEntity {
     @Column({ type: 'varchar', length: 255, unique: true })
     email: string;
 
-    @Column({ type: 'varchar', length: 255 })
-    password_hash: string;
+    @Column({ type: 'varchar', length: 255, name: 'password_hash' })
+    passwordHash: string;
 
     @Column({
         type: 'enum',
@@ -25,12 +17,6 @@ export class User {
     })
     role: UserRole;
 
-    @Column({ type: 'boolean', default: true })
-    is_active: boolean;
-
-    @CreateDateColumn({ type: 'timestamptz' })
-    created_at: Date;
-
-    @UpdateDateColumn({ type: 'timestamptz' })
-    updated_at: Date;
+    @Column({ type: 'boolean', default: true, name: 'is_active' })
+    isActive: boolean;
 }
